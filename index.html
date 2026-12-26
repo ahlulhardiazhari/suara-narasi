@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Suara Narasi</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="ikon.svg"><meta name="theme-color" content="#17483f">
+<style>
+:root{--latar:#f5f6f3;--kartu:#fff;--tinta:#1b2522;--redup:#586560;--garis:#d5dbd6;--utama:#17483f;--di-utama:#fff;--lembut:#e4ece7;--bahaya:#9c2f1f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--latar:#111715;--kartu:#19211e;--tinta:#e8eeea;--redup:#9fada6;--garis:#33403a;--utama:#8fcdb9;--di-utama:#0d211b;--lembut:#22302a;--bahaya:#f09a89;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--latar);color:var(--tinta);font:16px/1.5 system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:20px 16px 48px}
+h1{font-size:1.45rem;line-height:1.2;margin:0}header p{margin:4px 0 20px;color:var(--redup)}
+label,legend{font-weight:600;display:block;margin-bottom:6px;padding:0}
+textarea,select{width:100%;font:inherit;color:inherit;background:var(--kartu);border:1px solid var(--garis);border-radius:8px;padding:12px}
+textarea{resize:vertical;min-height:180px}select{min-height:48px}
+:is(textarea,select,button,input,summary,a):focus-visible{outline:3px solid var(--utama);outline-offset:2px}
+.baris{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;margin:16px 0}
+.kecil{font-size:.875rem;color:var(--redup);margin:6px 0 0}
+button,.tombol{font:inherit;font-weight:600;min-height:48px;padding:0 18px;border-radius:8px;border:1px solid var(--utama);background:transparent;color:var(--utama);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
+button.utama{background:var(--utama);color:var(--di-utama);width:100%}button:disabled{opacity:.5;cursor:default}
+input[type=range]{width:100%;height:48px;margin:0;accent-color:var(--utama)}
+details{border-top:1px solid var(--garis);margin-top:16px}summary{padding:14px 0;font-weight:600;cursor:pointer}
+#pratinjau{background:var(--lembut);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#hasil{margin-top:24px;border-top:1px solid var(--garis);padding-top:20px}#hasil h2{font-size:1.1rem;margin:0 0 10px}
+audio{width:100%}.aksi{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.aksi>*{flex:1 1 150px}
+progress{width:100%;height:8px;accent-color:var(--utama)}#status{min-height:1.5em;margin:12px 0 4px}#status.galat{color:var(--bahaya)}
+</style></head><body><main>
+<header><h1>Suara Narasi</h1><p>Mengubah naskah Bahasa Indonesia menjadi suara. Naskah diproses di perangkat ini dan tidak dikirim ke mana pun.</p></header>
+<label for="naskah">Naskah</label>
+<textarea id="naskah" placeholder="Tulis atau tempel naskah video di sini."></textarea>
+<p class="kecil" id="hitung"></p>
+<div class="baris">
+ <div><label for="suara">Suara</label><select id="suara"></select></div>
+ <div><label for="mutu">Mutu</label><select id="mutu"><option value="5">Cepat</option><option value="8" selected>Standar</option><option value="16">Halus, lebih lama</option></select></div>
+</div>
+<label for="tempo">Tempo bicara: <output id="tempoNilai">1,00</output></label><input type="range" id="tempo" min="0.8" max="1.3" step="0.05" value="1">
+<button class="utama" id="buat">Buat suara</button><button class="utama" id="batal" hidden>Batalkan</button>
+<p id="status" role="status"></p><progress id="maju" max="100" value="0" hidden></progress>
+<section id="hasil" hidden><h2>Hasil</h2><audio id="putar" controls></audio>
+ <div class="aksi"><a class="tombol" id="unduhWav">Unduh suara (WAV)</a><a class="tombol" id="unduhSrt">Unduh subtitel (SRT)</a><button id="bagikan" hidden>Bagikan</button></div>
+ <p class="kecil">Cantumkan pada keterangan video: “Narasi video ini menggunakan suara buatan (AI).” <br>Lisensi model mewajibkan pemberitahuan ini.</p></section>
+<details><summary>Periksa cara baca</summary><p id="pratinjau"></p></details>
+<details><summary>Kamus pengucapan</summary><label for="kamus">Satu baris satu kata, bentuk <code>tulisan = bacaan</code></label><textarea id="kamus" style="min-height:110px" placeholder="LPMK = el pe em ka&#10;Posyandu = pos yandu"></textarea></details>
+<p class="kecil" style="border-top:1px solid var(--garis);padding-top:14px">Mesin suara: Supertonic 3, <a href="lisensi/MODEL-OpenRAIL-M.txt" style="color:inherit">lisensi OpenRAIL-M</a>. Pemakaiannya tunduk pada pembatasan di Lampiran A lisensi tersebut.</p>
+</main><script type="module">
+import { normalkan, pecah } from './teks-id.js';
+const $ = i => document.getElementById(i), simpan = (k, v) => { try { localStorage.setItem('suara-' + k, v); } catch {} }, ambil = k => { try { return localStorage.getItem('suara-' + k); } catch { return null; } };
+$('suara').innerHTML = [['Perempuan', 0], ['Laki-laki', 5]].map(([n, a]) => `<optgroup label="${n}">` + [0, 1, 2, 3, 4].map(i => `<option value="${a + i}">${n} ${i + 1}</option>`).join('') + '</optgroup>').join('');
+for (const k of ['naskah', 'kamus', 'suara', 'mutu', 'tempo']) { const v = ambil(k); if (v !== null) $(k).value = v; $(k).addEventListener('input', () => { simpan(k, $(k).value); segar(); }); }
+const kamus = () => Object.fromEntries($('kamus').value.split('\n').map(b => b.split('=').map(s => s.trim())).filter(b => b.length === 2 && b[0] && b[1]));
+const baca = () => pecah($('naskah').value).map(k => ({ ...k, ucap: normalkan(k.teks, kamus()) }));
+function segar() {
+  const k = baca(), kata = k.map(x => x.ucap).join(' ').split(/\s+/).filter(Boolean).length, d = Math.round(kata / 2.1 / $('tempo').value);
+  $('tempoNilai').textContent = (+$('tempo').value).toFixed(2).replace('.', ',');
+  $('hitung').textContent = kata ? `${k.length} kalimat, perkiraan ${d < 60 ? d + ' detik' : Math.floor(d / 60) + ' menit ' + d % 60 + ' detik'}` : '';
+  $('pratinjau').textContent = k.map(x => x.ucap).join('\n') || 'Tulis naskah dahulu, lalu cara bacanya tampil di sini.';
+}
+segar();
+const status = (t, galat) => { $('status').textContent = t; $('status').classList.toggle('galat', !!galat); };
+const W = Float32Array; let pekerja, id = 0, tugas, urls = [];
+function hidupkan() {
+  pekerja = new Worker('./pekerja.js', { type: 'module' });
+  pekerja.onerror = () => gagal('Mesin suara tidak dapat dijalankan. Perbarui Chrome, lalu coba lagi.');
+  pekerja.onmessage = ({ data: p }) => {
+    if (p.jenis === 'unduh') { status(`Mengunduh mesin suara, sekali saja (145 MB): ${p.persen}%`); $('maju').value = p.persen; }
+    else if (p.jenis === 'siapkan') status('Menyiapkan mesin suara…');
+    else if (p.id !== undefined && p.id !== id) return;
+    else if (p.jenis === 'kalimat') { tugas.wav[p.i] = p.wav; tugas.sr = p.sr; const n = p.i + 1, m = tugas.kal.length; status(`Kalimat ${n} dari ${m} selesai`); $('maju').value = n / m * 100; }
+    else if (p.jenis === 'selesai') rampung(); else if (p.jenis === 'dibatalkan') { bebas(); status('Dibatalkan.'); } else if (p.jenis === 'galat') gagal(p.pesan);
+  };
+}
+const bebas = () => { $('buat').hidden = false; $('batal').hidden = true; $('batal').disabled = false; $('maju').hidden = true; };
+const gagal = t => { bebas(); status(t, true); };
+$('buat').onclick = () => {
+  const kal = baca(); if (!kal.length) { status('Naskah masih kosong.', true); $('naskah').focus(); return; }
+  if (!pekerja) hidupkan();
+  $('hasil').hidden = true; $('putar').pause(); $('buat').hidden = true; $('batal').hidden = false; $('maju').hidden = false; $('maju').value = 0; status('Memulai…');
+  tugas = { kal, wav: [], mulai: performance.now() };
+  pekerja.postMessage({ jenis: 'buat', id: ++id, kalimat: kal.map(k => k.ucap), suara: +$('suara').value, langkah: +$('mutu').value, tempo: +$('tempo').value, benih: 2027 });
+};
+$('batal').onclick = () => { $('batal').disabled = true; status('Menghentikan setelah kalimat ini…'); pekerja.postMessage({ jenis: 'batal', id }); };
+const waktu = d => { const ms = Math.round(d * 1000), p = (n, l = 2) => String(n).padStart(l, '0'); return `${p(Math.floor(ms / 36e5))}:${p(Math.floor(ms / 6e4) % 60)}:${p(Math.floor(ms / 1e3) % 60)},${p(ms % 1e3, 3)}`; };
+function rampung() {
+  const { kal, wav, sr } = tugas, jeda = k => Math.round(sr * (k.akhirParagraf ? .6 : .25));
+  const total = wav.reduce((n, w, i) => n + w.length + (i < wav.length - 1 ? jeda(kal[i]) : 0), 0), x = new W(total); let o = 0, puncak = 0, srt = '';
+  wav.forEach((w, i) => { x.set(w, o); srt += `${i + 1}\n${waktu(o / sr)} --> ${waktu((o + w.length) / sr)}\n${kal[i].teks}\n\n`; o += w.length + jeda(kal[i]); });
+  for (const v of x) puncak = Math.max(puncak, Math.abs(v));
+  const k = puncak ? .891 / puncak : 1, b = new DataView(new ArrayBuffer(44 + total * 2)), s = (i, t) => [...t].forEach((c, j) => b.setUint8(i + j, c.charCodeAt(0)));
+  s(0, 'RIFF'); b.setUint32(4, 36 + total * 2, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, total * 2, true);
+  for (let i = 0; i < total; i++) b.setInt16(44 + i * 2, x[i] * k * 32767, true);
+  urls.forEach(URL.revokeObjectURL);
+  const berkas = [new File([b.buffer], 'narasi.wav', { type: 'audio/wav' }), new File([srt], 'narasi.srt', { type: 'application/x-subrip' })];
+  urls = berkas.map(f => URL.createObjectURL(f));
+  $('putar').src = urls[0]; $('unduhWav').href = urls[0]; $('unduhWav').download = 'narasi.wav'; $('unduhSrt').href = urls[1]; $('unduhSrt').download = 'narasi.srt';
+  const bagi = { files: [berkas[0]] }; $('bagikan').hidden = !navigator.canShare?.(bagi); $('bagikan').onclick = () => navigator.share(bagi).catch(() => {});
+  $('hasil').hidden = false; bebas();
+  const f = n => n.toFixed(1).replace('.', ',');
+  status(`Selesai. Durasi ${f(total / sr)} detik, dibuat dalam ${f((performance.now() - tugas.mulai) / 1000)} detik.`);
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {
+  // Muat ulang sekali supaya mesin boleh memakai beberapa inti prosesor.
+  if (!crossOriginIsolated && !sessionStorage.getItem('ulang')) { sessionStorage.setItem('ulang', '1'); location.reload(); }
+}).catch(() => {});
+</script></body></html>
